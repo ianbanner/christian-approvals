@@ -12,7 +12,7 @@ Save that address to an iPhone home screen. The icon, title, and full-screen met
 
 Enter the passcode. Tick **Remember on this device** only on a phone you trust. That stores the passcode in local storage on that phone and nowhere else. Leave it unticked and the passcode stays in memory for the visit only.
 
-Each card shows the platform, kind, author, original link, summary, whether it was read in full, the draft, flags, and deadline. Approve, Reject, or Change writes `decisions/<id>.json` in the private ticks repo. Change opens the draft text so you can edit it, then Save change stores the edited text as `edited_text` and any Optional note as `note`. An optional note can go with any decision. If a write fails, the card shows the error. Loading the page reads decisions already in that repo and marks the cards.
+Each card shows when it will be published (or when it was published), then the platform, kind, author, original link, summary, whether it was read in full, the draft, flags, and deadline. Approve, Reject, or Change writes `decisions/<id>.json` in the private ticks repo. Change opens the draft text so you can edit it, then Save change stores the edited text as `edited_text` and any Optional note as `note`. An optional note can go with any decision. If a write fails, the card shows the error. Loading the page reads decisions already in that repo and marks the cards.
 
 ## Replace the sample with real data
 
@@ -20,7 +20,7 @@ Create the private repo `ianbanner/christian-approvals-ticks` if it does not exi
 
 `items.json` is a JSON array. Each object needs:
 
-`id`, `section` (`long_form`, `short_form`, or `audiences`), `platform`, `kind`, `author`, `url`, `summary`, `read_in_full` (true or false), `draft`, `flags` (array of strings), `deadline_iso` (UTC `YYYY-MM-DDTHH:MM:SSZ`, or empty), `deadline_label`, `status`, `source_bot`.
+`id`, `section` (`long_form`, `short_form`, or `audiences`), `platform`, `kind`, `author`, `url`, `summary`, `read_in_full` (true or false), `draft`, `flags` (array of strings), `deadline_iso` (UTC `YYYY-MM-DDTHH:MM:SSZ`, or empty), `deadline_label`, `publish_date_display`, `status`, `source_bot`.
 
 Ids use letters, numbers, dots, underscores, and hyphens, because the id becomes the decision file name.
 

@@ -202,6 +202,7 @@ function renderSettledLine(item) {
     el("span", { class: "settled-title" }, [titleNode]),
   ]);
   const metaBits = [];
+  if (item.publish_date_display) metaBits.push(String(item.publish_date_display));
   if (item.id) metaBits.push(String(item.id));
   if (item.deadline_label) metaBits.push(String(item.deadline_label));
   if (href && status === "published") metaBits.push("Open the published Note");
@@ -373,6 +374,9 @@ function renderCard(item) {
     ]),
     deadline,
   ]);
+  const publishDate = el("p", { class: "publish-date" }, [
+    text(item.publish_date_display) || "Publishes: no date set yet, goes out as soon as you approve",
+  ]);
 
   const confirmed = item.read_in_full === true;
   const flags = el("ul", { class: "flags" });
@@ -442,6 +446,7 @@ function renderCard(item) {
 
   card.append(
     heading,
+    publishDate,
     el("p", { class: "author" }, [text(item.author) || "Unknown author"]),
     ...titleNodes,
     el("p", { class: "meta-line" }, [metaLine(item)]),
