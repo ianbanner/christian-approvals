@@ -12,7 +12,7 @@ Save that address to an iPhone home screen. The icon, title, and full-screen met
 
 Enter the passcode. Tick **Remember on this device** only on a phone you trust. That stores the passcode in local storage on that phone and nowhere else. Leave it unticked and the passcode stays in memory for the visit only.
 
-Each card shows the platform, kind, author, original link, summary, whether it was read in full, the draft, flags, and deadline. Approve, Reject, or Change writes `decisions/<id>.json` in the private ticks repo. Change asks for change notes first. An optional note can go with any decision. If a write fails, the card shows the error. Loading the page reads decisions already in that repo and marks the cards.
+Each card shows the platform, kind, author, original link, summary, whether it was read in full, the draft, flags, and deadline. Approve, Reject, or Change writes `decisions/<id>.json` in the private ticks repo. Change opens the draft text so you can edit it, then Save change stores the edited text as `edited_text` and any Optional note as `note`. An optional note can go with any decision. If a write fails, the card shows the error. Loading the page reads decisions already in that repo and marks the cards.
 
 ## Replace the sample with real data
 
@@ -52,7 +52,7 @@ The first command prints every decision in `decisions/` as JSON. `--archive` mov
 python3 -m unittest discover -s tests
 ```
 
-The round trip encrypts with `tools/publish_data.py` and decrypts with `crypto.js`, the same WebCrypto steps the page uses. The decision test checks the `{ id, decision, note, decided_at }` file.
+The round trip encrypts with `tools/publish_data.py` and decrypts with `crypto.js`, the same WebCrypto steps the page uses. The decision test checks the `{ id, decision, note, decided_at }` file, with optional `edited_text` on a change.
 
 ## Encryption
 

@@ -87,20 +87,68 @@ class DecisionFormatTest(unittest.TestCase):
             self.assertTrue(file_text.endswith("\n"))
             self.assertEqual(json.loads(file_text), expected)
 
-    def test_change_notes_become_the_note_field(self):
-        missing = node_json("note", "change", "   ", "optional")
-        self.assertFalse(missing["ok"])
-        self.assertIn("change notes", missing["error"].lower())
+    def test_optional_note_is_the_note_for_every_decision(self):
+        unchanged = node_json("note", "change", "ignored draft text", "")
+        self.assertTrue(unchanged["ok"])
+        self.assertEqual(unchanged["note"], "")
 
-        combined = node_json("note", "change", " Tighten the opening. ", " Mention the psalm. ")
-        self.assertTrue(combined["ok"])
-        self.assertEqual(combined["note"], "Tighten the opening.\n\nMention the psalm.")
+        with_note = node_json("note", "change", "ignored draft text", " Use B. ")
+        self.assertTrue(with_note["ok"])
+        self.assertEqual(with_note["note"], "Use B.")
 
         approve = node_json("note", "approve", "", "  Looks right. ")
         self.assertEqual(approve["note"], "Looks right.")
 
         reject = node_json("note", "reject", "ignored", "")
         self.assertEqual(reject["note"], "")
+
+    def test_edited_text_is_optional_and_round_trips(self):
+        without = build_decision_record(
+            "sample-audience-1",
+            "change",
+            "Use B.",
+            "2026-11-23T19:04:00Z",
+        )
+        self.assertEqual(list(without.keys()), ["id", "decision", "note", "decided_at"])
+        self.assertEqual(parse_decision_record(without), without)
+
+        with_text = build_decision_record(
+            "sample-audience-1",
+            "change",
+            "Use B.",
+            "2026-11-23T19:04:00Z",
+            edited_text="A field only needs breaking up because it has rested first.\n\n[IAN TO ADD]",
+        )
+        self.assertEqual(
+            list(with_text.keys()),
+            ["id", "decision", "note", "decided_at", "edited_text"],
+        )
+        self.assertEqual(parse_decision_record(with_text), with_text)
+
+        empty = build_decision_record(
+            "sample-audience-1",
+            "change",
+            "",
+            "2026-11-23T19:04:00Z",
+            edited_text="",
+            include_edited_text=True,
+        )
+        self.assertEqual(empty["edited_text"], "")
+        self.assertEqual(parse_decision_record(empty), empty)
+
+        actual = node_json(
+            "record",
+            "sample-audience-1",
+            "change",
+            "Use B.",
+            "2026-11-23T19:04:00Z",
+            with_text["edited_text"],
+        )
+        self.assertEqual(actual["record"], with_text)
+        self.assertEqual(json.loads(actual["file"]), with_text)
+
+        with self.assertRaises(DecisionFormatError):
+            parse_decision_record({**without, "edited_text": 12})
 
     def test_saved_time_is_london_local(self):
         winter = node_json("time", "2026-11-23T22:05:00Z")
@@ -114,8 +162,10 @@ def node_json(mode, *args):
 import { buildDecisionRecord, decisionFileText, decisionPath, formatDecisionTime, noteForDecision } from "./decision.js";
 const mode = process.argv[1];
 if (mode === "record") {
-  const [id, decision, note, decidedAt] = process.argv.slice(2);
-  const record = buildDecisionRecord({ id, decision, note, decidedAt });
+  const [id, decision, note, decidedAt, editedText] = process.argv.slice(2);
+  const fields = { id, decision, note, decidedAt };
+  if (editedText !== undefined) fields.editedText = editedText;
+  const record = buildDecisionRecord(fields);
   process.stdout.write(JSON.stringify({
     record,
     path: decisionPath(id),

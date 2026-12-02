@@ -386,15 +386,22 @@ function renderCard(item) {
   const noteId = `note-${cssId(item.id || "item")}`;
   const changeId = `change-${cssId(item.id || "item")}`;
   const noteBox = el("textarea", { id: noteId, name: "note" });
-  const changeBox = el("textarea", { id: changeId, name: "change" });
+  const changeBox = el("textarea", {
+    id: changeId,
+    name: "edited_text",
+    class: "draft-edit",
+    rows: "12",
+    spellcheck: "true",
+  });
   const changePanel = el("div", { class: "change-panel", hidden: true });
   const saveChange = el("button", { class: "primary", type: "button" }, ["Save change"]);
   changePanel.append(
-    el("label", { for: changeId }, ["Change notes"]),
-    el("p", { class: "hint" }, ["Describe the change. This is saved with the decision and is not published."]),
+    el("label", { for: changeId }, ["Edit the draft text"]),
+    el("p", { class: "hint" }, ["This is the draft from the card, including any notes in square brackets. Saving this does not publish it."]),
     changeBox,
     saveChange
   );
+  changeBox.addEventListener("input", () => autosizeTextarea(changeBox));
 
   const status = el("div", { class: "save-status", role: "status", "aria-live": "polite", hidden: saved ? null : true });
   if (saved) fillSaved(status, saved);
@@ -418,7 +425,14 @@ function renderCard(item) {
   reject.addEventListener("click", () => submitCard(item, "reject", noteBox, changeBox, status, card, buttons));
   change.addEventListener("click", () => {
     changePanel.hidden = !changePanel.hidden;
-    if (!changePanel.hidden) changeBox.focus();
+    if (!changePanel.hidden) {
+      if (changeBox.dataset.filled !== "1") {
+        changeBox.value = text(item.draft);
+        changeBox.dataset.filled = "1";
+      }
+      autosizeTextarea(changeBox);
+      changeBox.focus();
+    }
   });
   saveChange.addEventListener("click", () => submitCard(item, "change", noteBox, changeBox, status, card, buttons));
 
@@ -465,7 +479,7 @@ function renderCard(item) {
 async function submitCard(item, decision, noteBox, changeBox, status, card, buttons) {
   let note = "";
   try {
-    note = noteForDecision(decision, changeBox.value, noteBox.value);
+    note = noteForDecision(decision, "", noteBox.value);
   } catch (error) {
     showStatusError(status, safeMessage(error, session.payload.ticks_token));
     return;
@@ -473,12 +487,16 @@ async function submitCard(item, decision, noteBox, changeBox, status, card, butt
   const decidedAt = new Date().toISOString();
   let record;
   try {
-    record = buildDecisionRecord({
+    const fields = {
       id: String(item.id),
       decision,
       note,
       decidedAt,
-    });
+    };
+    if (decision === "change") {
+      fields.editedText = typeof changeBox.value === "string" ? changeBox.value : "";
+    }
+    record = buildDecisionRecord(fields);
   } catch (error) {
     showStatusError(status, safeMessage(error, session.payload.ticks_token));
     return;
@@ -511,6 +529,10 @@ function fillSaved(status, record) {
   if (when) line.append(`, ${when}`);
   const children = [line];
   if (record.note) children.push(el("p", {}, [record.note]));
+  if (Object.prototype.hasOwnProperty.call(record, "edited_text")) {
+    children.push(el("p", { class: "label" }, ["Edited draft"]));
+    children.push(el("div", { class: "draft-text" }, [record.edited_text || ""]));
+  }
   status.replaceChildren(...children);
 }
 
@@ -548,12 +570,16 @@ async function loadDecisions(token, ticksRepo) {
       const path = entry.path || `decisions/${entry.name}`;
       const document = await github(token, contentsPath(ticksRepo, path), { method: "GET" });
       const parsed = JSON.parse(base64ToUtf8(document.content || ""));
-      const record = buildDecisionRecord({
+      const fields = {
         id: parsed.id,
         decision: parsed.decision,
         note: parsed.note,
         decidedAt: parsed.decided_at,
-      });
+      };
+      if (parsed && Object.prototype.hasOwnProperty.call(parsed, "edited_text")) {
+        fields.editedText = parsed.edited_text;
+      }
+      const record = buildDecisionRecord(fields);
       record.sha = document.sha || "";
       byId.set(record.id, record);
     } catch (error) {
@@ -714,6 +740,13 @@ function safeUrl(value) {
 
 function text(value) {
   return typeof value === "string" ? value : "";
+}
+
+function autosizeTextarea(box) {
+  if (!box) return;
+  box.style.height = "auto";
+  const min = 16 * 16;
+  box.style.height = `${Math.max(box.scrollHeight, min)}px`;
 }
 
 function cssId(value) {

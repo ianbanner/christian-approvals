@@ -53,6 +53,8 @@ def main(argv=None):
 
 def public_decision(record):
     shown = {field: record[field] for field in ("id", "decision", "note", "decided_at")}
+    if "edited_text" in record:
+        shown["edited_text"] = record["edited_text"]
     shown["path"] = record.get("path")
     return shown
 
