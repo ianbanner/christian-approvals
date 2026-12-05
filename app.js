@@ -139,6 +139,56 @@ async function unlock(passcode) {
   }
 }
 
+
+function bucketOf(item, now) {
+  const status = String(item.status || "").toLowerCase();
+  if (
+    status === "published" ||
+    status === "rejected" ||
+    status === "dismissed" ||
+    status === "sent_back" ||
+    status === "sent back"
+  ) {
+    return "audit";
+  }
+  if (status === "approved" || status === "scheduled" || status === "approved_publishing") {
+    return "waiting";
+  }
+  if (status === "expired" || isExpired(item, now)) {
+    return "overdue";
+  }
+  return "todo";
+}
+
+function happenedTime(item) {
+  const keys = ["published_at", "decided_at", "approved_at", "planned_publish_iso", "deadline_iso"];
+  for (const key of keys) {
+    if (!item[key]) continue;
+    const time = Date.parse(item[key]);
+    if (!Number.isNaN(time)) return time;
+  }
+  return 0;
+}
+
+function compareNewest(a, b) {
+  const right = happenedTime(b);
+  const left = happenedTime(a);
+  if (left !== right) return right - left;
+  return String(b.id || "").localeCompare(String(a.id || ""));
+}
+
+function isInfoCard(item) {
+  const kind = String(item.kind || item.type || "").toLowerCase();
+  const plat = String(item.platform || "").toLowerCase();
+  return kind === "info" || plat === "info";
+}
+
+function deadlineText(item) {
+  const label = item.deadline_label ? String(item.deadline_label) : "No deadline";
+  if (/^deadline\b/i.test(label)) return label;
+  return `Deadline: ${label}`;
+}
+
 function renderDashboard() {
   const { payload, decisions } = session;
   const lock = el("button", { class: "lock", type: "button" }, ["Lock"]);
@@ -147,28 +197,39 @@ function renderDashboard() {
 
   const now = Date.now();
   const items = Array.isArray(payload.items) ? payload.items.filter((item) => item && typeof item === "object") : [];
-  const activeCount = items.filter((item) => !isExpired(item, now)).length;
+  const todo = items.filter((item) => bucketOf(item, now) === "todo").sort(compareDeadline);
+  const overdue = items.filter((item) => bucketOf(item, now) === "overdue").sort(compareDeadline);
+  const waiting = items.filter((item) => bucketOf(item, now) === "waiting").sort(compareDeadline);
+  const audit = items.filter((item) => bucketOf(item, now) === "audit").sort(compareNewest);
   const prepared = payload.generated_at ? `Prepared ${payload.generated_at}. ` : "";
   const root = el("div", { class: "dashboard" });
-  root.append(el("p", { class: "prepared" }, [`${prepared}${activeCount} waiting.`]));
+  root.append(el("p", { class: "todo-count", id: "todo-count" }, [
+    `To do: ${todo.length} item${todo.length === 1 ? "" : "s"} needing your action.`,
+  ]));
+  root.append(el("p", { class: "prepared" }, [
+    `${prepared}${todo.length} to do, ${waiting.length} approved and waiting to go out, ${audit.length} in the audit.`,
+  ]));
   if (decisions.warning) {
     root.append(el("p", { class: "banner", role: "alert" }, [decisions.warning]));
   }
 
-  const known = new Set(SECTIONS.map((section) => section.id));
-  for (const section of SECTIONS) {
-    root.append(renderSection(section, items.filter((item) => item.section === section.id), now));
+  root.append(renderActionSection({
+    id: "todo",
+    title: `To do (${todo.length})`,
+    blurb: "Items that need your action, soonest deadline first. Each card shows its deadline in UK time.",
+  }, todo, { interactive: true }));
+
+  if (overdue.length) {
+    root.append(renderOverdueSection(overdue));
   }
-  const other = items.filter((item) => !known.has(item.section));
-  if (other.length) {
-    root.append(renderSection({
-      id: "other",
-      title: "Other",
-      blurb: "Items whose section was not recognised.",
-    }, other, now));
+
+  if (waiting.length) {
+    root.append(renderWaitingSection(waiting));
   }
+
+  root.append(renderAuditSection(audit, decisions));
   root.append(el("p", { class: "footnote" }, [
-    "Decisions are written to the private ticks repo. Nothing is posted to Substack, Facebook, LinkedIn, or anywhere else.",
+    'Decisions are written to the private ticks repo. Nothing is posted to Substack, Facebook, LinkedIn, or anywhere else.',
   ]));
   app.replaceChildren(root);
 }
@@ -214,41 +275,65 @@ function renderSettledLine(item) {
   return row;
 }
 
-function renderSection(section, items, now) {
-  const settled = items.filter((item) => isSettledStatus(item)).sort(compareDeadline);
-  const pending = items.filter((item) => !isSettledStatus(item));
-  const active = pending.filter((item) => !isExpired(item, now)).sort(compareDeadline);
-  const expired = pending.filter((item) => isExpired(item, now)).sort(compareDeadline);
-  const block = el("section", { class: "section", id: `section-${section.id}` });
+function renderActionSection(section, items, options) {
+  const block = el("section", { class: "section section-todo", id: `section-${section.id}` });
   block.append(
     el("header", { class: "section-head" }, [
       el("h2", {}, [section.title]),
       el("p", {}, [section.blurb]),
     ])
   );
-  if (!settled.length && !active.length && !expired.length) {
-    block.append(el("p", { class: "empty" }, ["Nothing waiting in this section."]));
+  if (!items.length) {
+    block.append(el("p", { class: "empty" }, ["Nothing needs your action right now."]));
     return block;
   }
-  if (settled.length) {
-    const settledList = el("div", { class: "cards settled-list" });
-    for (const item of settled) settledList.append(renderSettledLine(item));
-    block.append(settledList);
-  }
-  if (active.length) {
-    const list = el("div", { class: "cards" });
-    for (const item of active) list.append(renderCard(item));
-    block.append(list);
-  }
-  if (expired.length) {
-    const details = el("details", { class: "expired" });
-    details.append(el("summary", {}, [`Expired (${expired.length})`]));
-    const expiredList = el("div", { class: "cards" });
-    for (const item of expired) expiredList.append(renderCard(item));
-    details.append(expiredList);
-    block.append(details);
-  }
+  const list = el("div", { class: "cards" });
+  for (const item of items) list.append(renderCard(item));
+  block.append(list);
   return block;
+}
+
+function renderOverdueSection(items) {
+  const details = el("details", { class: "expired", id: "section-overdue" });
+  details.append(el("summary", {}, [`Past deadline, still open (${items.length})`]));
+  details.append(el("p", { class: "section-note" }, [
+    "These items have passed their deadline and are still waiting. They are not marked done.",
+  ]));
+  const list = el("div", { class: "cards" });
+  for (const item of items) list.append(renderCard(item));
+  details.append(list);
+  return details;
+}
+
+function renderWaitingSection(items) {
+  const block = el("section", { class: "section section-waiting", id: "section-waiting" });
+  block.append(
+    el("header", { class: "section-head" }, [
+      el("h2", {}, [`Approved, waiting to go out (${items.length})`]),
+      el("p", {}, ["Already approved or scheduled, with the planned UK time. No further action is needed on these cards."]),
+    ])
+  );
+  const list = el("div", { class: "cards settled-list" });
+  for (const item of items) list.append(renderSettledLine(item));
+  block.append(list);
+  return block;
+}
+
+function renderAuditSection(items, decisions) {
+  const details = el("details", { class: "audit-done", id: "section-audit" });
+  details.append(el("summary", {}, [`Audit: done (${items.length})`]));
+  details.append(el("p", { class: "section-note" }, [
+    "Published, rejected, sent back, or dismissed items, newest first. Published links and times are shown where they exist.",
+  ]));
+  if (!items.length) {
+    details.append(el("p", { class: "empty" }, ["Nothing in the audit yet."]));
+  } else {
+    const list = el("div", { class: "cards settled-list" });
+    for (const item of items) list.append(renderSettledLine(item));
+    details.append(list);
+  }
+  
+  return details;
 }
 
 function safeImageSrc(value) {
@@ -366,7 +451,7 @@ function renderCard(item) {
   if (saved) card.dataset.decision = saved.decision;
   if (item.id) card.id = `item-${cssId(item.id)}`;
 
-  const deadline = el("p", { class: "deadline" }, [item.deadline_label ? String(item.deadline_label) : "No deadline"]);
+  const deadline = el("p", { class: "deadline" }, [deadlineText(item)]);
   const heading = el("div", { class: "card-top" }, [
     el("p", { class: "meta" }, [
       el("span", { class: "platform" }, [text(item.platform) || "Platform"]),
@@ -417,7 +502,7 @@ function renderCard(item) {
     idOk = false;
   }
 
-  const approve = el("button", { class: "approve", type: "button" }, ["Approve"]);
+  const approve = el("button", { class: "approve", type: "button" }, [isInfoCard(item) ? "Approve to dismiss" : "Approve"]);
   const reject = el("button", { class: "reject", type: "button" }, ["Reject"]);
   const change = el("button", { class: "change", type: "button" }, ["Change"]);
   const buttons = [approve, reject, change, saveChange];
@@ -465,7 +550,7 @@ function renderCard(item) {
       el("label", { for: noteId }, ["Optional note"]),
       noteBox,
     ]),
-    el("div", { class: "actions" }, [approve, reject, change]),
+    el("div", { class: "actions" }, isInfoCard(item) ? [approve] : [approve, reject, change]),
     changePanel,
     status
   );

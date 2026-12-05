@@ -463,3 +463,46 @@ h3 {
   .actions { grid-template-columns: 1fr 1fr 1fr; }
   h1 { font-size: 2.1rem; }
 }
+
+.todo-count {
+  margin: 0 0 0.35rem;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.section-todo .section-head h2 {
+  font-size: 1.7rem;
+}
+
+.deadline {
+  text-align: right;
+  color: var(--green);
+  letter-spacing: 0.03em;
+  font-size: 0.95rem;
+  text-transform: none;
+  max-width: 16rem;
+  line-height: 1.3;
+}
+
+.section-note {
+  margin: 0.4rem 0 0.75rem;
+  color: var(--muted);
+}
+
+.audit-done {
+  margin-top: 1.6rem;
+  padding: 0.85rem 0.2rem 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.audit-done > summary {
+  cursor: pointer;
+  font-size: 1.25rem;
+  font-weight: 700;
+  list-style: disclosure-closed;
+}
+
+.audit-done[open] > summary {
+  margin-bottom: 0.6rem;
+}
