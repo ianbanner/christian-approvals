@@ -44,6 +44,7 @@ class DecisionFormatTest(unittest.TestCase):
             ("approve", "2026-11-23T19:04:00Z"),
             ("reject", "2026-11-23T19:04:00.123Z"),
             ("change", "2026-11-23T19:04:00.123456Z"),
+            ("done", "2026-11-23T19:04:00.5Z"),
         ):
             record = build_decision_record("sample-short-2", decision, "", stamp)
             self.assertEqual(record["decision"], decision)
@@ -71,6 +72,7 @@ class DecisionFormatTest(unittest.TestCase):
             ("sample-long-1", "approve", "", "2026-11-23T19:04:00Z"),
             ("sample-short-2", "reject", "Not this one.", "2026-11-23T19:04:00.123Z"),
             ("sample-audience-1", "change", "Tighten the opening.", "2026-11-23T19:04:00.123456Z"),
+            ("sample-todo-1", "done", "Shift one week.", "2026-11-23T19:04:00.5Z"),
         ]
         for item_id, decision, note, decided_at in cases:
             expected = build_decision_record(item_id, decision, note, decided_at)
@@ -101,6 +103,9 @@ class DecisionFormatTest(unittest.TestCase):
 
         reject = node_json("note", "reject", "ignored", "")
         self.assertEqual(reject["note"], "")
+
+        done = node_json("note", "done", "", "  Shift one week. ")
+        self.assertEqual(done["note"], "Shift one week.")
 
     def test_edited_text_is_optional_and_round_trips(self):
         without = build_decision_record(

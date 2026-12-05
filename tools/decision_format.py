@@ -1,13 +1,13 @@
 """Decision file format written by the dashboard.
 
 Each file is decisions/<id>.json and contains:
-  id, decision (approve|reject|change), note, decided_at (UTC ISO-8601)
+  id, decision (approve|reject|change|done), note, decided_at (UTC ISO-8601)
   and optionally edited_text (the full draft text Ian edited, for change).
 """
 
 import re
 
-DECISIONS = ("approve", "reject", "change")
+DECISIONS = ("approve", "reject", "change", "done")
 REQUIRED_FIELDS = ("id", "decision", "note", "decided_at")
 OPTIONAL_FIELDS = ("edited_text",)
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
@@ -27,7 +27,7 @@ def build_decision_record(item_id, decision, note, decided_at, edited_text=None,
     if not isinstance(item_id, str) or ID_RE.fullmatch(item_id) is None:
         raise DecisionFormatError("id must be a safe file name token.")
     if decision not in DECISIONS:
-        raise DecisionFormatError("decision must be approve, reject, or change.")
+        raise DecisionFormatError("decision must be approve, reject, change, or done.")
     if not isinstance(note, str):
         raise DecisionFormatError("note must be a string.")
     if not isinstance(decided_at, str) or ISO_RE.fullmatch(decided_at) is None:

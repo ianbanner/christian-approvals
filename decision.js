@@ -4,7 +4,7 @@
  * tools/decision_format.py checks the same shape.
  */
 
-export const DECISIONS = ["approve", "reject", "change"];
+export const DECISIONS = ["approve", "reject", "change", "done"];
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
@@ -14,7 +14,7 @@ export function buildDecisionRecord({ id, decision, note, decidedAt, editedText 
     throw new Error("id must be a safe file name token.");
   }
   if (!DECISIONS.includes(decision)) {
-    throw new Error("decision must be approve, reject, or change.");
+    throw new Error("decision must be approve, reject, change, or done.");
   }
   if (typeof note !== "string") {
     throw new Error("note must be a string.");
@@ -49,10 +49,10 @@ export function decisionPath(id) {
 
 export function noteForDecision(decision, changeNotes, optionalNote) {
   const extra = typeof optionalNote === "string" ? optionalNote.trim() : "";
-  if (decision === "approve" || decision === "reject" || decision === "change") {
+  if (decision === "approve" || decision === "reject" || decision === "change" || decision === "done") {
     return extra;
   }
-  throw new Error("decision must be approve, reject, or change.");
+  throw new Error("decision must be approve, reject, change, or done.");
 }
 
 export function decisionFileText(record) {

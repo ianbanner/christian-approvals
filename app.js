@@ -140,8 +140,23 @@ async function unlock(passcode) {
 }
 
 
+
+function isTodoItem(item) {
+  return String(item.card_role || "").toLowerCase() === "todo";
+}
+
+function savedDecision(item) {
+  if (!session || !session.decisions || !session.decisions.byId) return null;
+  return session.decisions.byId.get(item.id) || null;
+}
+
 function bucketOf(item, now) {
   const status = String(item.status || "").toLowerCase();
+  const saved = savedDecision(item);
+  const savedDec = saved ? String(saved.decision || "").toLowerCase() : "";
+  if (status === "done" || savedDec === "done") {
+    return "audit";
+  }
   if (
     status === "published" ||
     status === "rejected" ||
@@ -157,8 +172,12 @@ function bucketOf(item, now) {
   if (status === "expired" || isExpired(item, now)) {
     return "overdue";
   }
-  return "todo";
+  if (isTodoItem(item)) {
+    return "todo";
+  }
+  return "approve";
 }
+
 
 function happenedTime(item) {
   const keys = ["published_at", "decided_at", "approved_at", "planned_publish_iso", "deadline_iso"];
@@ -198,38 +217,53 @@ function renderDashboard() {
   const now = Date.now();
   const items = Array.isArray(payload.items) ? payload.items.filter((item) => item && typeof item === "object") : [];
   const todo = items.filter((item) => bucketOf(item, now) === "todo").sort(compareDeadline);
-  const overdue = items.filter((item) => bucketOf(item, now) === "overdue").sort(compareDeadline);
+  const approve = items.filter((item) => bucketOf(item, now) === "approve").sort(compareDeadline);
   const waiting = items.filter((item) => bucketOf(item, now) === "waiting").sort(compareDeadline);
+  const overdue = items.filter((item) => bucketOf(item, now) === "overdue").sort(compareDeadline);
   const audit = items.filter((item) => bucketOf(item, now) === "audit").sort(compareNewest);
   const prepared = payload.generated_at ? `Prepared ${payload.generated_at}. ` : "";
   const root = el("div", { class: "dashboard" });
   root.append(el("p", { class: "todo-count", id: "todo-count" }, [
-    `To do: ${todo.length} item${todo.length === 1 ? "" : "s"} needing your action.`,
+    `To do: ${todo.length}. Approve to go out: ${approve.length}.`,
   ]));
   root.append(el("p", { class: "prepared" }, [
-    `${prepared}${todo.length} to do, ${waiting.length} approved and waiting to go out, ${audit.length} in the audit.`,
+    `${prepared}${todo.length} to do, ${approve.length} ready to approve, ${waiting.length} waiting to go out, ${audit.length} in the audit.`,
   ]));
   if (decisions.warning) {
     root.append(el("p", { class: "banner", role: "alert" }, [decisions.warning]));
   }
 
-  root.append(renderActionSection({
+  root.append(renderListSection({
     id: "todo",
+    className: "section section-todo",
     title: `To do (${todo.length})`,
-    blurb: "Items that need your action, soonest deadline first. Each card shows its deadline in UK time.",
-  }, todo, { interactive: true }));
+    blurb: "Plans, decisions, questions, and drafts that still need something from you. These are not approvals to publish. Soonest deadline first, in UK time.",
+    empty: "Nothing in To do right now.",
+    items: todo,
+    todoCards: true,
+  }));
 
-  if (overdue.length) {
-    root.append(renderOverdueSection(overdue));
-  }
+  root.append(renderListSection({
+    id: "approve",
+    className: "section section-approve",
+    title: `Approve to go out (${approve.length})`,
+    blurb: "Finished items that are ready to publish, soonest deadline first. Use Approve, Reject or Change.",
+    empty: "Nothing is waiting for approval to go out.",
+    items: approve,
+    todoCards: false,
+  }));
 
   if (waiting.length) {
     root.append(renderWaitingSection(waiting));
   }
 
+  if (overdue.length) {
+    root.append(renderOverdueSection(overdue));
+  }
+
   root.append(renderAuditSection(audit, decisions));
   root.append(el("p", { class: "footnote" }, [
-    'Decisions are written to the private ticks repo. Nothing is posted to Substack, Facebook, LinkedIn, or anywhere else.',
+    'Answers and approvals are written to the private ticks repo. Nothing is posted to Substack, Facebook, LinkedIn, or anywhere else.',
   ]));
   app.replaceChildren(root);
 }
@@ -245,6 +279,7 @@ function settledStatusWord(status) {
   if (value === "approved") return "Approved";
   if (value === "scheduled") return "Scheduled";
   if (value === "approved_publishing") return "Approved, being published";
+  if (value === "done") return "Done";
   return status || "Approved";
 }
 
@@ -275,23 +310,25 @@ function renderSettledLine(item) {
   return row;
 }
 
-function renderActionSection(section, items, options) {
-  const block = el("section", { class: "section section-todo", id: `section-${section.id}` });
+
+function renderListSection(section) {
+  const block = el("section", { class: section.className || "section", id: `section-${section.id}` });
   block.append(
     el("header", { class: "section-head" }, [
       el("h2", {}, [section.title]),
       el("p", {}, [section.blurb]),
     ])
   );
-  if (!items.length) {
-    block.append(el("p", { class: "empty" }, ["Nothing needs your action right now."]));
+  if (!section.items.length) {
+    block.append(el("p", { class: "empty" }, [section.empty || "Nothing here."]));
     return block;
   }
   const list = el("div", { class: "cards" });
-  for (const item of items) list.append(renderCard(item));
+  for (const item of section.items) list.append(renderItem(item));
   block.append(list);
   return block;
 }
+
 
 function renderOverdueSection(items) {
   const details = el("details", { class: "expired", id: "section-overdue" });
@@ -300,7 +337,7 @@ function renderOverdueSection(items) {
     "These items have passed their deadline and are still waiting. They are not marked done.",
   ]));
   const list = el("div", { class: "cards" });
-  for (const item of items) list.append(renderCard(item));
+  for (const item of items) list.append(renderItem(item));
   details.append(list);
   return details;
 }
@@ -443,6 +480,105 @@ function renderLinks(item) {
     row.append(link);
   });
   return row;
+}
+
+
+function renderItem(item) {
+  return isTodoItem(item) ? renderTodoCard(item) : renderCard(item);
+}
+
+function draftLink(item) {
+  return safeUrl(item.doc_url) || safeUrl(item.url) || safeUrl(item.visuals_url);
+}
+
+function renderTodoCard(item) {
+  const saved = savedDecision(item);
+  const card = el("article", { class: "card card-todo" });
+  if (saved) card.dataset.decision = saved.decision;
+  if (item.id) card.id = `item-${cssId(item.id)}`;
+
+  const action = text(item.action_line) || text(item.title) || "This item needs an answer from you.";
+  const heading = el("div", { class: "card-top" }, [
+    el("p", { class: "meta" }, [
+      el("span", { class: "platform" }, ["To do"]),
+      el("span", { class: "kind" }, [text(item.kind) || "Item"]),
+    ]),
+    el("p", { class: "deadline" }, [deadlineText(item)]),
+  ]);
+  const publishDate = el("p", { class: "publish-date" }, [
+    text(item.publish_date_display) || "No date yet",
+  ]);
+
+  const noteId = `answer-${cssId(item.id || "item")}`;
+  const noteBox = el("textarea", { id: noteId, name: "answer", class: "todo-answer", rows: "4" });
+  const status = el("div", { class: "save-status", role: "status", "aria-live": "polite", hidden: saved ? null : true });
+  if (saved) fillSaved(status, saved);
+
+  let idOk = true;
+  try {
+    decisionPath(String(item.id || ""));
+  } catch (error) {
+    idOk = false;
+  }
+
+  const done = el("button", { class: "done", type: "button" }, ["Done"]);
+  const buttons = [done];
+  if (!idOk || !session.payload.ticks_token) {
+    for (const button of buttons) button.disabled = true;
+  }
+  const changeBox = el("textarea", { hidden: true });
+  done.addEventListener("click", async () => {
+    await submitCard(item, "done", noteBox, changeBox, status, card, buttons);
+    if (savedDecision(item) && String(savedDecision(item).decision || "") === "done") {
+      renderDashboard();
+    }
+  });
+
+  const href = draftLink(item);
+  const links = el("p", { class: "original" });
+  if (href) {
+    links.append(el("a", { href, target: "_blank", rel: "noopener noreferrer" }, ["Open draft"]));
+  } else if (text(item.draft)) {
+    links.append("The draft is on this card.");
+  } else {
+    links.append("No draft link.");
+  }
+
+  const body = [];
+  body.push(heading, publishDate);
+  body.push(el("h2", { class: "item-title todo-action" }, [action]));
+  if (text(item.title) && text(item.title) !== action) {
+    body.push(el("p", { class: "item-subtitle" }, [text(item.title)]));
+  }
+  body.push(el("p", { class: "item-id" }, [`Id: ${text(item.id) || "missing"}`]));
+  if (text(item.summary)) body.push(el("p", { class: "summary" }, [text(item.summary)]));
+  body.push(links);
+  if (text(item.draft)) {
+    const details = el("details", { class: "todo-draft" });
+    details.append(el("summary", {}, ["Read the draft"]));
+    details.append(renderDraft(item));
+    body.push(details);
+  }
+  body.push(
+    el("div", { class: "field" }, [
+      el("label", { for: noteId }, ["Your answer"]),
+      el("p", { class: "hint" }, ["This records your answer. Nothing is sent out from this card."]),
+      noteBox,
+    ]),
+    el("div", { class: "actions" }, [done]),
+    status
+  );
+  card.append(...body);
+  if (!idOk) {
+    status.hidden = false;
+    status.className = "save-status error";
+    status.replaceChildren(el("p", { class: "label" }, ["This item id cannot be saved as a decision file."]));
+  } else if (!session.payload.ticks_token) {
+    status.hidden = false;
+    status.className = "save-status error";
+    status.replaceChildren(el("p", { class: "label" }, ["No ticks token is available in this data file, so answers cannot be saved."]));
+  }
+  return card;
 }
 
 function renderCard(item) {
@@ -815,6 +951,7 @@ function decisionLabel(decision) {
   if (decision === "approve") return "Approve";
   if (decision === "reject") return "Reject";
   if (decision === "change") return "Change";
+  if (decision === "done") return "Done";
   return decision;
 }
 

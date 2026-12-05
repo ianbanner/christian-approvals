@@ -506,3 +506,38 @@ h3 {
 .audit-done[open] > summary {
   margin-bottom: 0.6rem;
 }
+
+.card-todo {
+  border: 1px solid var(--gold);
+}
+
+.todo-action {
+  margin: 0.55rem 0 0.2rem;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+textarea.todo-answer {
+  min-height: 6rem;
+}
+
+button.done {
+  background: var(--green);
+  color: var(--cream);
+  width: 100%;
+  margin-top: 0.4rem;
+}
+
+.save-status.done {
+  background: var(--good-bg);
+  color: var(--green);
+}
+
+.todo-draft {
+  margin-top: 0.7rem;
+}
+
+.todo-draft summary {
+  cursor: pointer;
+  font-weight: 700;
+}
