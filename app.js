@@ -150,6 +150,68 @@ function savedDecision(item) {
   return session.decisions.byId.get(item.id) || null;
 }
 
+// Missed slot indicator (Ian, 19 Dec 2026): any writing item (long form or short form)
+// that is not published and whose scheduled UK post date and time has passed shows "Missed slot".
+const MISSED_SLOT_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+// Queue status still says scheduled, but these Friday articles are live on How to Hear God.
+const LIVE_DESPITE_STATUS = new Set(["SS-ART2", "SS-ART3", "SS-ART4", "SS-ART5"]);
+const MISSED_SLOT_DONE_STATUSES = new Set(["published", "rejected", "done", "dismissed", "sent_back", "sent back", "expired", "skipped"]);
+
+function londonOffsetMs(utcMs) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(new Date(utcMs));
+  const get = (t) => Number((parts.find((p) => p.type === t) || { value: "0" }).value);
+  return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second")) - Math.floor(utcMs / 1000) * 1000;
+}
+
+function londonWallToMs(y, mo, d, h, mi, s) {
+  const wall = Date.UTC(y, mo - 1, d, h, mi, s);
+  return wall - londonOffsetMs(wall - londonOffsetMs(wall));
+}
+
+// Returns the scheduled UK slot in ms, or null when no slot is scheduled.
+// A date with no time counts as missed once that UK day has ended.
+function scheduledSlotMs(schedule) {
+  const s = String(schedule || "").trim();
+  if (!s) return null;
+  if (/as soon as|when you approve|no date|not scheduled|nothing goes out/i.test(s)) return null;
+  if (!/^(publishes|for)\b/i.test(s)) return null;
+  const m = s.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{4})\b/i);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = MISSED_SLOT_MONTHS[m[2].toLowerCase()];
+  const year = Number(m[3]);
+  const rest = s.slice((m.index || 0) + m[0].length);
+  const t = rest.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (t) return londonWallToMs(year, month, day, Number(t[1]), Number(t[2]), 0);
+  if (/\bmorning\b/i.test(rest)) return londonWallToMs(year, month, day, 12, 0, 0);
+  if (/\bafternoon\b/i.test(rest)) return londonWallToMs(year, month, day, 17, 0, 0);
+  if (/\bevening\b/i.test(rest)) return londonWallToMs(year, month, day, 21, 0, 0);
+  return londonWallToMs(year, month, day, 23, 59, 59);
+}
+
+function isWritingItem(item) {
+  const section = String(item.section || "").toLowerCase();
+  return section === "long_form" || section === "short_form";
+}
+
+function missedSlot(item, now, inAudit) {
+  if (!item || inAudit) return false;
+  if (!isWritingItem(item)) return false;
+  const status = String(item.status || "").toLowerCase();
+  if (MISSED_SLOT_DONE_STATUSES.has(status)) return false;
+  if (item.published_at) return false;
+  if (LIVE_DESPITE_STATUS.has(String(item.id || ""))) return false;
+  const slot = scheduledSlotMs(item.publish_date_display);
+  return slot !== null && slot < now;
+}
+
+function missedSlotBadge() {
+  return el("span", { class: "missed-slot", role: "note" }, ["Missed slot"]);
+}
+
 function bucketOf(item, now) {
   const status = String(item.status || "").toLowerCase();
   const saved = savedDecision(item);
@@ -283,7 +345,7 @@ function settledStatusWord(status) {
   return status || "Approved";
 }
 
-function renderSettledLine(item) {
+function renderSettledLine(item, inAudit) {
   const row = el("article", { class: "card settled" });
   if (item.id) row.id = `item-${cssId(item.id)}`;
   const status = String(item.status || "approved").toLowerCase();
@@ -306,9 +368,28 @@ function renderSettledLine(item) {
     const meta = el("span", { class: "settled-meta" }, [" " + metaBits.join(". ")]);
     line.append(meta);
   }
+  if (missedSlot(item, Date.now(), inAudit === true)) line.append(missedSlotBadge());
+  if (inAudit !== true) line.dataset.missedId = String(item.id || "");
   row.append(line);
   return row;
 }
+
+// Keep the Missed slot badges accurate as time passes, without redrawing the page
+// (a redraw would lose typed notes or close opened sections).
+function refreshMissedSlotBadges() {
+  if (!session || !session.payload) return;
+  const items = Array.isArray(session.payload.items) ? session.payload.items : [];
+  const byId = new Map(items.map((item) => [String(item && item.id), item]));
+  const now = Date.now();
+  for (const node of document.querySelectorAll("[data-missed-id]")) {
+    const item = byId.get(node.dataset.missedId);
+    const want = Boolean(item) && missedSlot(item, now, false);
+    const badge = node.querySelector(":scope > .missed-slot");
+    if (want && !badge) node.append(missedSlotBadge());
+    if (!want && badge) badge.remove();
+  }
+}
+setInterval(refreshMissedSlotBadges, 60000);
 
 
 function renderListSection(section) {
@@ -351,7 +432,7 @@ function renderWaitingSection(items) {
     ])
   );
   const list = el("div", { class: "cards settled-list" });
-  for (const item of items) list.append(renderSettledLine(item));
+  for (const item of items) list.append(renderSettledLine(item, false));
   block.append(list);
   return block;
 }
@@ -366,7 +447,7 @@ function renderAuditSection(items, decisions) {
     details.append(el("p", { class: "empty" }, ["Nothing in the audit yet."]));
   } else {
     const list = el("div", { class: "cards settled-list" });
-    for (const item of items) list.append(renderSettledLine(item));
+    for (const item of items) list.append(renderSettledLine(item, true));
     details.append(list);
   }
   
@@ -531,6 +612,8 @@ function renderTodoCard(item) {
   const publishDate = el("p", { class: "publish-date" }, [
     text(item.publish_date_display) || "No date yet",
   ]);
+  publishDate.dataset.missedId = String(item.id || "");
+  if (missedSlot(item, Date.now(), false)) publishDate.append(missedSlotBadge());
 
   const noteId = `answer-${cssId(item.id || "item")}`;
   const noteBox = el("textarea", { id: noteId, name: "answer", class: "todo-answer", rows: "4" });
@@ -621,6 +704,8 @@ function renderCard(item) {
   const publishDate = el("p", { class: "publish-date" }, [
     text(item.publish_date_display) || "Publishes: no date set yet, goes out as soon as you approve",
   ]);
+  publishDate.dataset.missedId = String(item.id || "");
+  if (missedSlot(item, Date.now(), false)) publishDate.append(missedSlotBadge());
 
   const confirmed = item.read_in_full === true;
   const flags = el("ul", { class: "flags" });
