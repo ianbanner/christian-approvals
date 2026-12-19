@@ -483,6 +483,29 @@ function renderLinks(item) {
 }
 
 
+// Standing rule from Ian, 19 Dec 2026: a card whose content still has an [IAN] marker
+// (for example [IAN TO ADD: ...] or [IAN'S CHRISTMAS NOTE: ...]) must not show an
+// Approve button until the marker is filled in and removed.
+const IAN_MARKER_RE = /\[\s*IAN\b/i;
+const IAN_CONTENT_FIELDS = ["draft", "first_comment", "suggested_story_fill", "title", "subtitle", "alt_title"];
+const IAN_HOLD_NOTE = "Approve hidden until [IAN] item is filled in. Use Change to send the detail or Reject to drop.";
+
+function hasIanMarker(item) {
+  if (!item || typeof item !== "object") return false;
+  if (item.has_ian_marker === true) return true;
+  for (const key of IAN_CONTENT_FIELDS) {
+    const value = item[key];
+    if (typeof value === "string" && IAN_MARKER_RE.test(value)) return true;
+  }
+  if (Array.isArray(item.blocks)) {
+    for (const block of item.blocks) {
+      const value = typeof block === "string" ? block : block && typeof block === "object" ? text(block.text) : "";
+      if (value && IAN_MARKER_RE.test(value)) return true;
+    }
+  }
+  return false;
+}
+
 function renderItem(item) {
   return isTodoItem(item) ? renderTodoCard(item) : renderCard(item);
 }
@@ -641,7 +664,8 @@ function renderCard(item) {
   const approve = el("button", { class: "approve", type: "button" }, [isInfoCard(item) ? "Approve to dismiss" : "Approve"]);
   const reject = el("button", { class: "reject", type: "button" }, ["Reject"]);
   const change = el("button", { class: "change", type: "button" }, ["Change"]);
-  const buttons = [approve, reject, change, saveChange];
+  const ianHold = hasIanMarker(item);
+  const buttons = ianHold ? [reject, change, saveChange] : [approve, reject, change, saveChange];
   if (!idOk || !session.payload.ticks_token) {
     for (const button of buttons) button.disabled = true;
   }
@@ -686,7 +710,12 @@ function renderCard(item) {
       el("label", { for: noteId }, ["Optional note"]),
       noteBox,
     ]),
-    el("div", { class: "actions" }, isInfoCard(item) ? [approve] : [approve, reject, change]),
+    ...(ianHold ? [el("p", { class: "ian-hold", role: "note" }, [IAN_HOLD_NOTE])] : []),
+    el(
+      "div",
+      { class: "actions" },
+      ianHold ? [reject, change] : isInfoCard(item) ? [approve] : [approve, reject, change]
+    ),
     changePanel,
     status
   );
@@ -703,6 +732,10 @@ function renderCard(item) {
 }
 
 async function submitCard(item, decision, noteBox, changeBox, status, card, buttons) {
+  if (decision === "approve" && hasIanMarker(item)) {
+    showStatusError(status, IAN_HOLD_NOTE);
+    return;
+  }
   let note = "";
   try {
     note = noteForDecision(decision, "", noteBox.value);

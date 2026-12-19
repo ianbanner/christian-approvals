@@ -398,6 +398,15 @@ h3 {
 
 .actions button { width: 100%; margin-top: 0; }
 
+.ian-hold {
+  margin: 0.9rem 0 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #c9a097;
+  border-radius: 8px;
+  background: #fbf4ef;
+  font-size: 0.95rem;
+}
+
 .change-panel {
   margin-top: 0.85rem;
   padding-top: 0.2rem;
